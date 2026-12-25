@@ -1,0 +1,8 @@
+title = "placement-ztcg-internship gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Lab docs and synthetic fixtures"
+paths = ['(^|/)README\.md$', '(^|/)SECURITY\.md$', '(^|/)docs/']
