@@ -1,0 +1,79 @@
+name: DevSecOps Security Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+# Minimal workflow-level permissions
+permissions:
+  contents: read
+
+concurrency:
+  group: devsecops-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  secret-scan:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  sast-semgrep:
+    name: Semgrep SAST
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Run Semgrep
+        env:
+          SEMGREP_PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install semgrep
+          semgrep scan --config auto --error --severity ERROR
+
+  dependency-cve-gate:
+    name: Dependency CVE Gate (High/Critical)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Node.js audit (npm)
+        run: |
+          if [ -f package-lock.json ]; then
+            npm audit --audit-level=high
+          else
+            echo "No package-lock.json found; skipping npm audit"
+          fi
+
+      - name: Python audit (pip-audit)
+        run: |
+          if [ -f requirements.txt ] || [ -f pyproject.toml ]; then
+            python -m pip install --upgrade pip pip-audit
+            if [ -f requirements.txt ]; then
+              pip-audit -r requirements.txt --strict --desc
+            else
+              pip-audit --strict --desc
+            fi
+          else
+            echo "No Python manifest found; skipping pip-audit"
+          fi
+
+      - name: PHP audit (composer)
+        run: |
+          if [ -f composer.lock ]; then
+            composer audit --locked
+          else
+            echo "No composer.lock found; skipping composer audit"
+          fi
